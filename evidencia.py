@@ -1,7 +1,8 @@
 """
 Ročná evidencia nákladov na prefakturáciu: vystup/evidencia_RRRR.xlsx
 
-- agent zapisuje/aktualizuje doklady mesiaca (riadok = doklad, kľúč = ID)
+- agent zapisuje/aktualizuje všetky nákladové doklady mesiaca so stĺpcom P (riadok = doklad, kľúč = ID);
+  filtruj podľa stĺpca P
 - stĺpce, ktoré vypĺňaš ručne (Komu, Prefakturované č. FA, Poznámka), agent NIKDY neprepíše
 - učenie: vystup/ucenie.json – posledné rozhodnutie P pre každého dodávateľa
 """
@@ -82,7 +83,7 @@ def zapis(mesiac, polozky, pref):
         r = p.get("row", {})
         je_naklad = p["rozh"] in ("TLAČ", "? TLAČ") and r.get("smer") != "vydaná"
         if not (je_naklad or pref.get(p["subor"].name)):
-            continue
+            continue            # všetky nákladové doklady mesiaca + čokoľvek s P
         spolu, dph = _cislo(r.get("suma_spolu")), _cislo(r.get("suma_dph"))
         vybrane[p["sha"][:12]] = {
             "ID": p["sha"][:12], "Mesiac": mesiac,
