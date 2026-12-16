@@ -214,8 +214,23 @@ def tlac(polozky, vyber, mesiac=""):
         return
     print(f"\nTlačiareň: {config.TLACIAREN} · čiernobielo · jednostranne")
     for p in uloha:
-        print(f"  {'celá' if p['cele'] else '1. str.':7} {p['subor'].name}")
+        uz = "  << UŽ TLAČENÉ" if p.get("tlacene") else ""
+        print(f"  {'celá' if p['cele'] else '1. str.':7} {p['subor'].name}{uz}")
     evid = nacitaj_evidenciu()
+    znova = [p for p in uloha if p.get("tlacene")]
+    if znova:
+        print(f"\n! {len(znova)} z vybraných dokladov už bolo vytlačených.")
+        odp = input("  Vytlačiť ich znova? (a = áno / n = vynechať ich / z = zrušiť tlač): ").strip().lower()
+        if odp in ("z", ""):
+            print("Zrušené.")
+            return
+        if odp not in ("a", "ano", "áno", "y"):
+            uloha = [p for p in uloha if not p.get("tlacene")]
+            for p in znova:
+                vyber[p["subor"].name] = False
+            if not uloha:
+                print("Nič nové na tlač.")
+                return
     if input(f"\nVytlačiť {len(uloha)} dokumentov? (a/n): ").strip().lower() not in ("a", "ano", "áno", "y"):
         print("Zrušené.")
         return
@@ -441,6 +456,7 @@ def main():
             tema.obrazovka(tema.ZELENA)
             if akcia == "t":
                 tlac(polozky, vyber, mesiac)
+                uloz()
                 if input("\nSpäť do výberu? (a/n): ").strip().lower() in ("a", "ano", "áno", "y"):
                     continue
             print("Výber uložený.")
@@ -466,7 +482,7 @@ def main():
                 vyber[p["subor"].name] = p["default"]
             uloz(); zobraz(polozky, vyber, pref); continue
         if cmd == "t":
-            uloz(); tlac(polozky, vyber, mesiac); continue
+            uloz(); tlac(polozky, vyber, mesiac); uloz(); continue
         if cmd.startswith("o"):
             for t in cmd[1:].split():
                 for i in cisla(t, len(polozky)):
