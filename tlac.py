@@ -5,12 +5,14 @@ Použitie:
     python tlac.py            # predchádzajúci mesiac, ovládanie šípkami
     python tlac.py 2026-09
     python tlac.py --text     # textový režim s príkazmi +9 / -10
+    python tlac.py 2026-10 --zapis   # len zápis do evidencie, bez výberu
 
 Šípkový režim:
     ↑ ↓ (PgUp PgDn)  pohyb        MEDZERNÍK  tlač áno/nie      p  prefakturovať (P) áno/nie
     +p9 / -p3-7      P napíš a potvrď Enterom
     +9 / -10 / +3-7  napíš a potvrď Enterom
-    ENTER alebo o    náhľad       t          tlačiť (s potvrdením)
+    ENTER alebo o    náhľad       t          LEN tlač (s potvrdením)
+    w                LEN zápis do evidencie (vystup/evidencia_RRRR.xlsx), nič netlačí
     r                návrh z kroku 3 (zruší ručné zmeny)
     q                koniec (výber sa uloží)
 
@@ -36,6 +38,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import config
+import evidencia
 import kategorie
 import tema
 
@@ -98,6 +101,16 @@ def otoc_na_vysku(pdf: Path, koren: Path) -> Path:
 
 
 EVIDENCIA = BASE / "vystup" / "vytlacene.json"
+UCENIE = evidencia.nacitaj_ucenie()
+
+
+def prepni_p(p, pref, hodnota=None):
+    """Nastaví P položky a zapamätá si rozhodnutie pre dodávateľa."""
+    meno = p["subor"].name
+    pref[meno] = (not pref[meno]) if hodnota is None else hodnota
+    if p["rozh"] not in ("VÝPIS", "duplicita", "NIE DOKLAD"):
+        evidencia.nauc(UCENIE, p["dod"], p["dodavatel"], pref[meno])
+        p["p_zdroj"] = "tvoje"
 
 
 def norm(x):
@@ -147,10 +160,15 @@ def nacitaj_polozky(koren):
             dod = norm(r.get("dodavatel_ico")) or norm(r.get("dodavatel_nazov"))[:12]
             cis = norm(r.get("cislo_dokladu"))
             kat = kategorie.urci(r)
-            p_def = (kat in getattr(config, "PREFAKTURA_KATEGORIE", []) and r.get("smer") != "vydaná"
-                     and rozh not in ("duplicita", "NIE DOKLAD", "MIMO"))
+            vhodny = rozh not in ("duplicita", "NIE DOKLAD", "MIMO")
+            naucene = UCENIE.get(dod) if dod else None
+            if naucene is not None and vhodny:
+                p_def, p_zdroj = naucene["p"], "naučené"
+            else:
+                p_def = (kat in getattr(config, "PREFAKTURA_KATEGORIE", []) and r.get("smer") != "vydaná" and vhodny)
+                p_zdroj = "návrh" if p_def else ""
             polozky.append({
-                "kat": kat, "p_default": p_def,
+                "kat": kat, "p_default": p_def, "p_zdroj": p_zdroj, "row": r, "dod": dod,
                 "sha": sha(p), "kluc": f"{dod}|{cis}" if dod and cis else "",
                 "subor": p, "rozh": rozh, "dzp": r.get("dzp") or r.get("datum_vystavenia") or "",
                 "dodavatel": r.get("dodavatel_nazov") or r.get("odosielatel_mailu") or "?",
@@ -160,7 +178,7 @@ def nacitaj_polozky(koren):
                 "default": rozh in ("TLAČ", "? TLAČ"),
             })
     for p in sorted((koren / "vypisy").glob("*.pdf")) if (koren / "vypisy").exists() else []:
-        polozky.append({"kat": "", "p_default": False, "sha": sha(p), "kluc": "", "subor": p, "rozh": "VÝPIS", "dzp": "", "dodavatel": "výpis z účtu",
+        polozky.append({"kat": "", "p_default": False, "p_zdroj": "", "row": {}, "dod": "", "sha": sha(p), "kluc": "", "subor": p, "rozh": "VÝPIS", "dzp": "", "dodavatel": "výpis z účtu",
                         "cislo": p.stem, "suma": "", "mena": "", "dovod": "", "dup": "",
                         "smer": "", "cele": True, "default": True})
     evid = nacitaj_evidenciu()
@@ -178,6 +196,8 @@ def info_text(p):
         info = "VYDANÁ · " + info
     if p["cele"] and p["rozh"] != "VÝPIS":
         info = "celá · " + info
+    if p.get("p_zdroj") in ("naučené", "návrh"):
+        info = f"P {p['p_zdroj']} · " + info
     if p.get("tlacene"):
         d = p["tlacene"]["datum"]
         info = f"UŽ TLAČENÉ {d[8:10]}.{d[5:7]}. ({p['tlacene']['mesiac']}) · " + info
@@ -196,7 +216,7 @@ def zobraz(polozky, vyber, pref):
               f"{suma[:11]:>11}  {info[:40]}")
     n = sum(1 for p in polozky if vyber[p["subor"].name])
     np_ = sum(1 for p in polozky if pref[p["subor"].name])
-    print(f"\n Na tlač: {n} · prefakturovať (P): {np_}   (+9 -10 +3-7 · +p9 -p3-7 · o 9 · r návrh · z · t · q)")
+    print(f"\n Na tlač: {n} · prefakturovať (P): {np_}   (+9 -10 +3-7 · +p9 -p3-7 · o 9 · r návrh · z · t len tlač · w len zápis · q)")
 
 
 def cisla(token, n):
@@ -304,7 +324,7 @@ def sipkovy_rezim(polozky, vyber, pref, uloz):
         vys, sir = scr.getmaxyx()
         n = sum(1 for p in polozky if vyber[p["subor"].name])
         np_ = sum(1 for p in polozky if pref[p["subor"].name])
-        hlav = f" P: {np_} | ↑↓ · MEDZERA tlač · p prefakt. · +9 -3-7 +p9 · ENTER náhľad · r návrh · t tlač · q koniec"
+        hlav = f" P: {np_} | ↑↓ · MEDZERA tlač · p prefakt. · +9 +p9 · ENTER náhľad · r návrh · t LEN TLAČ · w LEN ZÁPIS · q koniec"
         z = curses.color_pair(10) if ZELENY else 0
         scr.addnstr(0, 0, f" Vybraných na tlač: {n}/{len(polozky)}  |" + hlav, sir - 1, curses.A_BOLD | z)
         scr.addnstr(1, 0, f"  {'#':>3} tlač  P   {'kategória':13} {'rozhodnutie':11} {'DZP':10} {'dodávateľ':24} {'suma':>12}  info",
@@ -381,9 +401,11 @@ def sipkovy_rezim(polozky, vyber, pref, uloz):
             if prikaz or k in (ord("+"), ord("-")):
                 if k in (10, 13, curses.KEY_ENTER):
                     for t in re.findall(r"[+-]p?[\d-]+", prikaz):
-                        ciel = pref if t[1:2] == "p" else vyber
                         for i in cisla(t.lstrip("+-p"), len(polozky)):
-                            ciel[polozky[i - 1]["subor"].name] = t[0] == "+"
+                            if t[1:2] == "p":
+                                prepni_p(polozky[i - 1], pref, t[0] == "+")
+                            else:
+                                vyber[polozky[i - 1]["subor"].name] = t[0] == "+"
                     uloz()
                     prikaz = ""
                 elif k == 27:
@@ -409,9 +431,10 @@ def sipkovy_rezim(polozky, vyber, pref, uloz):
                 uloz()
                 kurzor = min(len(polozky) - 1, kurzor + 1)
             elif k in (ord("p"), ord("P")):
-                meno = polozky[kurzor]["subor"].name
-                pref[meno] = not pref[meno]
+                prepni_p(polozky[kurzor], pref)
                 uloz()
+            elif k in (ord("w"), ord("W")):
+                return "w"
             elif k in (10, 13, curses.KEY_ENTER, ord("o")):
                 subprocess.Popen(["open", str(polozky[kurzor]["subor"])])
             elif k == ord("r"):
@@ -424,6 +447,17 @@ def sipkovy_rezim(polozky, vyber, pref, uloz):
                 return None
 
     return curses.wrapper(beh)
+
+
+def zapis_evidencie(mesiac, polozky, pref):
+    try:
+        nove, akt, ods, cesta = evidencia.zapis(mesiac, polozky, pref)
+    except RuntimeError as e:
+        print(f"\n! {e}")
+        return
+    np_ = sum(1 for p in polozky if pref[p["subor"].name])
+    print(f"\nZapísané do {cesta.name}: nové {nove}, aktualizované {akt}, odstránené {ods} · P (prefakturovať): {np_}")
+    print(f"  {cesta}")
 
 
 def main():
@@ -449,11 +483,20 @@ def main():
         vyber_subor.write_text(json.dumps(vyber, ensure_ascii=False, indent=1))
         pref_subor.write_text(json.dumps(pref, ensure_ascii=False, indent=1))
 
+    if "--zapis" in sys.argv:
+        uloz()
+        zapis_evidencie(mesiac, polozky, pref)
+        return
+
     if "--text" not in sys.argv:
         while True:
             akcia = sipkovy_rezim(polozky, vyber, pref, uloz)
             uloz()
             tema.obrazovka(tema.ZELENA)
+            if akcia == "w":
+                zapis_evidencie(mesiac, polozky, pref)
+                if input("\nSpäť do výberu? (a/n): ").strip().lower() in ("a", "ano", "áno", "y"):
+                    continue
             if akcia == "t":
                 tlac(polozky, vyber, mesiac)
                 uloz()
@@ -483,6 +526,8 @@ def main():
             uloz(); zobraz(polozky, vyber, pref); continue
         if cmd == "t":
             uloz(); tlac(polozky, vyber, mesiac); uloz(); continue
+        if cmd == "w":
+            uloz(); zapis_evidencie(mesiac, polozky, pref); continue
         if cmd.startswith("o"):
             for t in cmd[1:].split():
                 for i in cisla(t, len(polozky)):
@@ -490,14 +535,16 @@ def main():
             continue
         zmena = False
         for t in re.findall(r"[+-]p?[\d-]+", cmd.lower()):
-            ciel = pref if t[1:2] == "p" else vyber
             for i in cisla(t.lstrip("+-p"), len(polozky)):
-                ciel[polozky[i - 1]["subor"].name] = t[0] == "+"
+                if t[1:2] == "p":
+                    prepni_p(polozky[i - 1], pref, t[0] == "+")
+                else:
+                    vyber[polozky[i - 1]["subor"].name] = t[0] == "+"
                 zmena = True
         if zmena:
             uloz(); zobraz(polozky, vyber, pref)
         else:
-            print(f"Nerozumiem alebo číslo mimo 1–{len(polozky)}. Príklady: +9  -10  +3-7  +p9  -p3-7  o 9  z  t  q")
+            print(f"Nerozumiem alebo číslo mimo 1–{len(polozky)}. Príklady: +9  -10  +3-7  +p9  -p3-7  o 9  z  t  w  q")
 
 
 if __name__ == "__main__":

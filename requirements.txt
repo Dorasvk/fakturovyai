@@ -4,3 +4,4 @@ google-auth>=2.23
 pyzipper>=0.3.6
 anthropic>=0.40
 pypdf>=4.0
+openpyxl>=3.1
