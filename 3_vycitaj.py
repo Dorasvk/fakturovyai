@@ -26,6 +26,7 @@ from pathlib import Path
 import anthropic
 
 import config
+import kategorie
 
 BASE = Path(__file__).resolve().parent
 
@@ -57,6 +58,8 @@ NASTROJ = {
             "sposob_uhrady": {"type": ["string", "null"], "description": "prevod, karta, inkaso, hotovosť, …"},
             "uz_uhradene": {"type": ["boolean", "null"], "description": "doklad uvádza, že je už zaplatený"},
             "predmet": {"type": ["string", "null"], "description": "krátko čo sa fakturuje (max 60 znakov)"},
+            "kategoria": {"type": "string", "enum": kategorie.KATEGORIE,
+                          "description": "druh nákladu (ubytovanie, parkovanie, letenky, taxi, PHM, …)"},
             "istota": {"type": "number", "description": "0–1, ako spoľahlivo sa údaje podarilo vyčítať"},
             "poznamka": {"type": ["string", "null"]},
         },
@@ -318,7 +321,7 @@ def main():
             v["netlacit"] = "XML sa netlačí"
 
     # CSV
-    stlpce = ["rozhodnutie", "dovod", "smer", "typ_dokladu", "dodavatel_nazov", "dodavatel_ico", "cislo_dokladu",
+    stlpce = ["rozhodnutie", "dovod", "smer", "kategoria", "typ_dokladu", "dodavatel_nazov", "dodavatel_ico", "cislo_dokladu",
               "variabilny_symbol", "datum_vystavenia", "dzp", "obdobie_od", "obdobie_do", "datum_splatnosti",
               "suma_spolu", "mena", "suma_dph", "iban_dodavatela", "sposob_uhrady", "uz_uhradene", "predmet",
               "istota", "poznamka", "duplicita", "subor", "odosielatel_mailu", "predmet_mailu"]
@@ -329,6 +332,9 @@ def main():
         poradie = {"TLAČ": 0, "? TLAČ": 1, "MIMO": 2, "NIE DOKLAD": 3}
         for v in sorted(vysledky, key=lambda v: (poradie.get(v["rozh"], 9), "duplicita_k" in v, v["u"].get("dzp") or "")):
             riadok = dict(v["u"])
+            riadok["kategoria"] = kategorie.urci({**v["u"], "odosielatel_mailu": v["meta"].get("domena", ""),
+                                                  "predmet_mailu": v["meta"].get("predmet", ""),
+                                                  "subor": v["subor"].name})
             riadok.update({
                 "rozhodnutie": v["rozh"], "dovod": v["dovod"], "smer": v["smer"],
                 "duplicita": f"duplicita – tlačí sa {v['duplicita_k']}" if "duplicita_k" in v else (v.get("netlacit") or ""),

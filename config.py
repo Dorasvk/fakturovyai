@@ -73,3 +73,7 @@ NAPOVEDA = {
     r"shell|omv \d|slovnaft|orlen|mol ": "bloček z čerpacej stanice",
     r"park|parking|wiener|linien|ride": "bloček / potvrdenie (parkovanie, MHD)",
 }
+
+# === PREFAKTURÁCIA (stĺpec P vo výbere) ===
+# Kategórie, pri ktorých agent predvyplní P (prefakturovať); tvoje rozhodnutia majú prednosť
+PREFAKTURA_KATEGORIE = ["ubytovanie", "parkovanie", "letenky", "taxi", "PHM", "diaľnice", "MHD/vlak", "prenájom auta"]
